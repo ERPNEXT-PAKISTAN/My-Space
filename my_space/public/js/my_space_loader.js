@@ -2,11 +2,6 @@
 (() => {
   const panel = document.getElementById('panel-approvals');
   const root = panel.querySelector('.msa-app');
-  const layout = document.querySelector('.welcome-layout');
-  const reviewSlot = document.getElementById('my-space-review-slot');
-  const controls = root.querySelector('.msa-controls');
-  reviewSlot.appendChild(controls);
-  reviewSlot.setAttribute('aria-label','Approval controls');
   const status = document.getElementById('my-space-load-status');
   let pending;
   function script(src) {
@@ -61,7 +56,7 @@
       window.mountMySpaceApprovals(root);
       root.dataset.mounted = 'true';
       status.hidden = true;
-      layout.addEventListener('click', event => {
+      panel.addEventListener('click', event => {
         if (!event.target.closest('.msa-app')) return;
         const link = event.target.closest('a[href^="/desk/"],a[href^="/app/"],a[href^="/printview"]');
         if (link) {link.target='_blank';link.rel='noopener';}
@@ -78,9 +73,6 @@
   }
   window.ensureMySpaceRuntime = () => mount(true);
   function updateTabLayout() {
-    const active = !panel.hidden;
-    reviewSlot.hidden = !active;
-    layout.dataset.reviewActive = String(active);
     mount();
   }
   new MutationObserver(updateTabLayout).observe(panel,{attributes:true,attributeFilter:['hidden']});

@@ -6,7 +6,7 @@ window.MySpaceDateRange = function({period,from,to,onChange}) {
     from.setCustomValidity('');to.setCustomValidity('');
     if(!from.value||!to.value){(!from.value?from:to).setCustomValidity('Choose both From and To dates.');}
     else if(from.value>to.value)to.setCustomValidity('To date must be on or after From date.');
-    else if((new Date(to.value+'T12:00:00Z')-new Date(from.value+'T12:00:00Z'))/86400000>=366)to.setCustomValidity('Choose a date range of 366 days or fewer.');
+    else if((new Date(to.value+'T12:00:00Z')-new Date(from.value+'T12:00:00Z'))/86400000>365)to.setCustomValidity('Choose a date range no longer than 366 calendar days.');
     const ok=from.checkValidity()&&to.checkValidity();
     if(!ok&&report)(!from.checkValidity()?from:to).reportValidity();
     return ok;

@@ -10,9 +10,9 @@ A personal workspace for Frappe and ERPNext v16: document entry, approvals, busi
 
 | Tab | What it provides |
 | --- | --- |
-| **My workspace** | Permission-aware module navigation, document creation, recent drafts, and open assignments. |
-| **Your team** | Employee ID card, organizational details, and permitted direct reports. |
-| **Shift & attendance** | Assigned shift, today at a glance, employee check-in/out, and a visible daily IN/OUT report. |
+| **My workspace** | Permission-aware module navigation, common work shortcuts, document creation, recent drafts, open assignments, personal Expense Claims, and a setup checklist. |
+| **Your team** | Employee ID card, organizational details, permitted manager and direct-report profiles, and the team list. |
+| **Shift & attendance** | Assigned shift, today at a glance, employee check-in/out, daily IN/OUT report, and personal HRMS leave balances. |
 | **Document Center** | Document search, separate entry/document statuses, inline review, approval selection, and native document actions. |
 | **Business Flow** | Reporting tables grouped by business process, linked document references, date filters, and selectable columns. |
 
@@ -21,7 +21,7 @@ A personal workspace for Frappe and ERPNext v16: document entry, approvals, busi
 - Explicit Save, continued draft editing, same-page Submit, and read-only submitted documents.
 - Item lookup, barcode entry, quantity controls, company-filtered tax templates, and invoice Update Stock.
 - Native Frappe permissions and ERPNext validations, with stale-document protection on draft updates and submission.
-- Reporting defaults to **Today**, with **This week**, **This month**, **This year**, and **Custom range** options. Lists use 20-row pages; custom date ranges are limited to 366 days on the server.
+- Reporting defaults to **Today**, with **This week**, **This month**, **This year**, and **Custom range** options. Lists use 20-row pages; custom date ranges include at most 366 calendar dates, enforced on the server.
 - Business Flow stays focused on reporting; entry and workflow actions remain in their dedicated interfaces.
 
 ## Screenshots
@@ -167,6 +167,16 @@ Legacy whitelisted API URLs are mapped to the new namespace in `my_space/compati
 The main website lives in `my_space/www/welcomes.*`. Shared entry forms use `my_space/entry.py` and `my_space/public/js/entry.js`; reporting uses `my_space/process.py`; document review is under `my_space/review/`.
 
 After changes, rebuild bundled assets where needed, clear the site's cache, and restart web/workers after Python changes. Deployment checks should include intended-user permissions, draft save/update/submit behavior, report date limits, and light/dark/mobile views.
+
+### Release checklist
+
+- Run `bench --site <site> run-tests --module my_space.tests.test_standalone` and any focused ERPNext/HRMS integration tests affected by the change.
+- Check the affected APIs as a user with the intended roles, including denied read/create/write/submit access and stale-document updates.
+- For entry forms, verify draft create, edit, reload, submit/workflow actions, and validation failures without bypassing native ERPNext controllers.
+- For reporting, verify date boundaries, paging, search, document references, and permission filtering on a representative site dataset.
+- If HRMS is installed, verify linked employee self-service, leave balances, shift assignment, and check-in behavior. Also verify the app renders clearly when HRMS features are absent.
+- Review keyboard and screen-reader behavior, narrow mobile layouts, light and dark themes, and loading, empty, and error states.
+- Rebuild app assets, clear website/cache data, restart web/workers after Python changes, and never include site data or credentials in the app repository.
 
 ## License
 

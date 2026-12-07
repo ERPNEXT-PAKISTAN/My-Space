@@ -28,7 +28,7 @@ window.mountMySpaceApprovals = function (root) {
         }
         return openReview(row);
     }
-	const esc = frappe.utils.escape_html;
+	const esc = window.MySpaceUI.escape;
 	const API = 'my_space.my_space.page.my_space_flowtrack.my_space_flowtrack.';
 	const state = {modules: [], companies: [], module: 'sales', view:'recent', stage: null, start: 0, pageLength: 20, busy: false, recentMode: true, reviewExpanded:false};
 	function icon(name) {
@@ -66,7 +66,7 @@ window.mountMySpaceApprovals = function (root) {
 
 
 	function showError(error) {
-		const message = error?.message || error || __('Something went wrong. Please try again.');
+		const message = window.MySpaceUI.errorMessage(error, __('Something went wrong. Please try again.'));
 		$('#msa-error').textContent=String(message).slice(0,250);$('#msa-error').hidden=false;frappe.show_alert({message: esc(String(message).slice(0,250)), indicator:'red'});
 	}
 	function currentModule() { return state.modules.find(m => m.key === state.module); }

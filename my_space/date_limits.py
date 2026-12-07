@@ -13,8 +13,8 @@ def date_range(date_from=None, date_to=None):
         frappe.throw(_('Enter valid From and To dates.'))
     if start > end:
         frappe.throw(_('From date must be on or before To date.'))
-    if (end - start).days >= 366:
-        frappe.throw(_('Choose a date range of 366 days or fewer.'))
+    if (end - start).days > 365:
+        frappe.throw(_('Choose a date range no longer than 366 calendar days.'))
     return str(start), str(end)
 
 

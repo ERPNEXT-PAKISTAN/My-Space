@@ -2,33 +2,51 @@
 (() => {
   'use strict';
   const $ = selector => document.querySelector(selector);
-  const themeButton = $('#factory-theme-toggle');
-  const setThemeButton = () => {
-    const next = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
-    themeButton.textContent = `${next === 'dark' ? 'Dark' : 'Light'} mode`;
-    themeButton.setAttribute('aria-label', `Switch to ${next} theme`);
-  };
-  setThemeButton();
-  themeButton.addEventListener('click', async () => {
+  const paletteSelect = $('#space-palette');
+  async function saveTheme(theme) {
     const previous = document.body.dataset.theme;
-    const theme = previous === 'dark' ? 'light' : 'dark';
     document.body.dataset.theme = theme;
-    setThemeButton();
     if (document.body.dataset.preview === 'true') return;
-    themeButton.disabled = true;
+    paletteSelect.disabled = true;
     try {
       const response = await fetch('/api/method/my_space.preferences.set_theme', {
         method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': $('#welcome-csrf').value},
         body: JSON.stringify({theme})
       });
-      if (!response.ok) throw new Error('Could not save your My Space theme. Please try again.');
+      const payload = await response.json();
+      if (!response.ok || payload.exc) throw new Error('Could not save your My Space theme. Please try again.');
       try { localStorage.setItem('my_space_theme', theme); } catch {}
     } catch (error) {
       document.body.dataset.theme = previous;
-      setThemeButton();
       $('#welcome-status').textContent = error.message;
-    } finally { themeButton.disabled = false; }
+    } finally { paletteSelect.disabled = false; }
+  }
+  paletteSelect.addEventListener('change', async () => {
+    const choice = paletteSelect.value;
+    if (choice.startsWith('theme:')) {
+      await saveTheme(choice.slice(6));
+      paletteSelect.value = document.body.dataset.palette;
+      return;
+    }
+    const previous = document.body.dataset.palette;
+    const palette = choice;
+    document.body.dataset.palette = palette;
+    if (document.body.dataset.preview === 'true') return;
+    paletteSelect.disabled = true;
+    try {
+      const response = await fetch('/api/method/my_space.preferences.set_palette', {
+        method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':$('#welcome-csrf').value},
+        body:JSON.stringify({palette})
+      });
+      const payload = await response.json();
+      if (!response.ok || payload.exc) throw new Error('Could not save your color theme. Please try again.');
+    } catch (error) {
+      document.body.dataset.palette = previous;
+      paletteSelect.value = previous;
+      $('#welcome-status').textContent = error.message;
+    } finally { paletteSelect.disabled = false; }
   });
   const tabs = [...document.querySelectorAll('#welcome-tabs [role="tab"]')];
   const marcus = $('#marcus-supervisor');
@@ -45,8 +63,9 @@
   let animation = 0, bubbleTimer, lastJoke = 0, joke = 0;
   const copy = {
     profile: ['Your pass is ready. Let’s put a name to that hard hat.', 'Identity verified. That pass looks good on you!'],
-    team: ['Every good shift starts with a good team.', 'Your branch and department. The people behind the production.'],
     work: ['A quick look at your schedule, then you’re ready.', 'Your next stop: a productive day. Coffee is optional. Mostly.'],
+    todo: ['Your next actions are ready.', 'Stay on top of the work assigned to you.'],
+    projects: ['A clear view of the work in progress.', 'Projects are listed according to your ERPNext access.'],
     process: ['Your business processes, step by step.', 'Choose a module to view its reports.'],
     approvals: ['Your document center is ready.', 'Review each document before choosing an available action.']
   };
@@ -66,7 +85,9 @@
       tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
       $('#' + tab.getAttribute('aria-controls')).hidden = !active;
     });
-    document.querySelectorAll('.welcome-layout > [data-side-tab]').forEach(side => {side.hidden = side.dataset.sideTab !== name;});
+    document.querySelectorAll('.welcome-layout > [data-side-tab]').forEach(side => {
+      side.hidden = side.dataset.sideTab !== name && !(side.id === 'workspace-modules-side' && name === 'work');
+    });
     $('.welcome-layout').dataset.processActive = String(name === 'process');
     const version = ++animation;
     $('.welcome-guide').dataset.stop = name;

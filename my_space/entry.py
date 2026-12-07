@@ -15,7 +15,7 @@ FORMS = {
     'sales-invoice': {'doctype': 'Sales Invoice', 'party': 'customer', 'date': 'posting_date', 'due': 'due_date', 'price_list': 'selling_price_list', 'extra': ['debit_to']},
     'purchase-invoice': {'doctype': 'Purchase Invoice', 'party': 'supplier', 'date': 'posting_date', 'due': 'due_date', 'price_list': 'buying_price_list', 'extra': ['bill_no', 'bill_date', 'credit_to']},
 }
-ITEM_FIELDS = ('item_code', 'qty', 'rate', 'uom', 'warehouse', 'cost_center', 'schedule_date', 'delivery_date')
+ITEM_FIELDS = ('item_code', 'qty', 'rate', 'discount_percentage', 'uom', 'warehouse', 'cost_center', 'schedule_date', 'delivery_date')
 
 
 def require_access(kind):
@@ -30,7 +30,7 @@ def require_access(kind):
 def _fields(spec):
     meta = frappe.get_meta(spec['doctype'])
     permitted = set(get_permitted_fields(spec['doctype'], permission_type='write'))
-    names = [spec['party'], 'company', spec['date'], spec['due'], *spec['extra'], 'currency', spec['price_list'], 'conversion_rate', 'set_warehouse', 'cost_center', 'taxes_and_charges', 'remarks']
+    names = [spec['party'], 'company', spec['date'], spec['due'], 'sales_partner', *spec['extra'], 'currency', spec['price_list'], 'conversion_rate', 'set_warehouse', 'cost_center', 'taxes_and_charges', 'remarks']
     if 'Invoice' in spec['doctype']:
         names.append('update_stock')
     result = []
@@ -38,7 +38,7 @@ def _fields(spec):
         df = meta.get_field(name)
         if name in {'currency', 'conversion_rate', 'credit_to', 'debit_to'}:
             continue
-        if df and name in permitted and not df.hidden and not df.read_only:
+        if df and name in permitted and not df.hidden and (not df.read_only or name == 'remarks'):
             result.append({'fieldname': name, 'label': _(df.label), 'fieldtype': df.fieldtype, 'options': df.options, 'required': name in (spec['party'], 'company', spec['date'], spec['due'])})
     return result
 
@@ -72,13 +72,14 @@ def page_context(context, kind):
     if name:
         context.entry_boot['document'] = _document_result(kind, existing)
     context.csrf_token = frappe.sessions.get_csrf_token()
-    from my_space.preferences import get_theme
+    from my_space.preferences import get_palette, get_theme
     context.flow_theme = get_theme()
+    context.flow_palette = get_palette()
     return context
 
 
 @frappe.whitelist()
-def get_config(kind, company=None):
+def get_config(kind, company=None, party=None):
     spec = require_access(kind)
     fields = _fields(spec)
     company = company or frappe.defaults.get_user_default('Company') or frappe.db.get_single_value('Global Defaults', 'default_company')
@@ -87,6 +88,20 @@ def get_config(kind, company=None):
     currency = frappe.get_cached_value('Company', company, 'default_currency') if company else ''
     settings = 'Selling Settings' if spec['party'] == 'customer' else 'Buying Settings'
     price_list = frappe.db.get_single_value(settings, spec['price_list'])
+    if party and _can_link('Customer' if spec['party'] == 'customer' else 'Supplier', party):
+        party_doctype = 'Customer' if spec['party'] == 'customer' else 'Supplier'
+        party_doc = frappe.get_cached_doc(party_doctype, party)
+        party_currency = party_doc.get('default_currency')
+        party_price_list = party_doc.get('default_price_list')
+        if spec['party'] == 'customer' and not party_price_list and party_doc.get('customer_group'):
+            party_price_list = frappe.get_cached_value('Customer Group', party_doc.customer_group, 'default_price_list')
+        if party_currency and _can_link('Currency', party_currency):
+            currency = party_currency
+        if party_price_list and _can_link('Price List', party_price_list):
+            side = 'selling' if spec['party'] == 'customer' else 'buying'
+            valid = frappe.db.get_value('Price List', party_price_list, ['enabled', side], as_dict=True)
+            if valid and valid.enabled and valid.get(side):
+                price_list = party_price_list
     defaults = {'company': company, 'currency': currency, spec['price_list']: price_list, spec['date']: nowdate(), spec['due']: nowdate(), 'update_stock': 0}
     if company:
         defaults['cost_center'] = frappe.get_cached_value('Company', company, 'cost_center')
@@ -143,7 +158,7 @@ def item_defaults(kind, item_code, company, party='', currency='', price_list=''
     args = {'doctype': spec['doctype'], 'item_code': item_code, 'company': company, spec['party']: party, 'currency': currency, 'price_list': price_list, 'qty': flt(qty) or 1, 'transaction_date': date or nowdate(), 'posting_date': date or nowdate(), 'uom': uom or None}
     values = get_item_details(args)
     permitted = set(get_permitted_fields(spec['doctype'] + ' Item', parenttype=spec['doctype']))
-    return {k: values.get(k) for k in ('item_name', 'uom', 'warehouse', 'rate', 'price_list_rate') if k in permitted}
+    return {k: values.get(k) for k in ('uom', 'warehouse', 'rate', 'price_list_rate') if k in permitted}
 
 
 def _apply_entry_data(spec, data, doc=None):
@@ -174,8 +189,9 @@ def _apply_entry_data(spec, data, doc=None):
         seen.add(row_name) if row_name else None
         qty = flt(row.get('qty'))
         rate = flt(row.get('rate')) if row.get('rate') not in (None, '') else None
-        if not isfinite(qty) or qty <= 0 or rate is not None and (not isfinite(rate) or rate < 0):
-            frappe.throw(_('Quantities must be positive and rates must be zero or greater.'))
+        discount = flt(row.get('discount_percentage')) if row.get('discount_percentage') not in (None, '') else 0
+        if not isfinite(qty) or qty <= 0 or rate is not None and (not isfinite(rate) or rate < 0) or not isfinite(discount) or not 0 <= discount <= 100:
+            frappe.throw(_('Quantities must be positive, rates non-negative, and discounts between 0 and 100 percent.'))
         clean = {k: row[k] for k in ITEM_FIELDS if k in permitted and row.get(k) not in (None, '')}
         clean['qty'] = qty
         if rate is not None:
@@ -251,12 +267,13 @@ def _document_result(kind, doc):
     readable = set(get_permitted_fields(doc.doctype))
     child_readable = set(get_permitted_fields(doc.doctype + ' Item', parenttype=doc.doctype))
     fields = {f['fieldname']: doc.get(f['fieldname']) for f in _fields(FORMS[kind]) if f['fieldname'] in readable}
-    items = [dict(name=row.name, **{key: row.get(key) for key in ('item_code', 'qty', 'rate', 'uom') if key in child_readable}) for row in doc.items]
+    items = [dict(name=row.name, **{key: row.get(key) for key in ('item_code', 'qty', 'rate', 'discount_percentage', 'uom') if key in child_readable}) for row in doc.items]
     result = dict(name=doc.name, doctype=doc.doctype, docstatus=cint(doc.docstatus), modified=str(doc.modified),
                 url='/desk/' + kind + '/' + quote(doc.name, safe=''), fields=fields, items=items,
                 can_edit=cint(doc.docstatus) == 0 and doc.has_permission('write'),
                 submit_actions=_submission_options(doc), update_stock=cint(doc.get('update_stock')) if 'update_stock' in readable else None,
-                currency=doc.currency if 'currency' in readable else '', grand_total=doc.grand_total if 'grand_total' in readable else None)
+                currency=doc.currency if 'currency' in readable else '', grand_total=doc.grand_total if 'grand_total' in readable else None,
+                total_taxes_and_charges=doc.get('total_taxes_and_charges') if 'total_taxes_and_charges' in readable else None)
     return frappe.parse_json(frappe.as_json(result))
 
 
@@ -289,6 +306,22 @@ def load_document(kind, name):
     spec = require_access(kind)
     doc = frappe.get_doc(spec['doctype'], name)
     return _document_result(kind, doc)
+
+
+@frappe.whitelist()
+def list_saved_entries(kind, search=''):
+    spec = require_access(kind)
+    filters = {'docstatus': ['<', 2]}
+    search = str(search or '').strip()[:100]
+    if search:
+        filters['name'] = ['like', f'%{search}%']
+    return frappe.get_list(
+        spec['doctype'],
+        filters=filters,
+        fields=['name', 'docstatus', 'modified'],
+        order_by='modified desc',
+        limit_page_length=30,
+    )
 
 
 @frappe.whitelist(methods=['POST'])
@@ -326,3 +359,28 @@ def scan_barcode(kind, barcode, company, party='', currency='', price_list='', d
         frappe.throw(_('No available item matches this barcode.'))
     values = item_defaults(kind, match.parent, company, party, currency, price_list, 1, date, match.uom)
     return dict(values, item_code=match.parent, uom=match.uom or values.get('uom'), barcode=code)
+
+
+@frappe.whitelist()
+def linked_documents(kind, name):
+    spec = require_access(kind)
+    source = frappe.get_doc(spec['doctype'], name)
+    source.check_permission('read')
+    result = {source.doctype: [source.name]}
+    if cint(source.docstatus) != 1:
+        return result
+    mapping = {
+        'Sales Order': [('Delivery Note Item', 'against_sales_order', 'Delivery Note'), ('Sales Invoice Item', 'sales_order', 'Sales Invoice')],
+        'Purchase Order': [('Purchase Receipt Item', 'purchase_order', 'Purchase Receipt'), ('Purchase Invoice Item', 'purchase_order', 'Purchase Invoice')],
+    }
+    for childtype, fieldname, parenttype in mapping.get(source.doctype, []):
+        if not frappe.get_meta(childtype).has_field(fieldname):
+            result[parenttype] = []
+            continue
+        rows = frappe.get_list(childtype, filters={fieldname: source.name}, fields=['parent'], distinct=True, limit_page_length=100)
+        names = sorted({row.parent for row in rows if row.parent})
+        result[parenttype] = [row.name for row in frappe.get_list(parenttype, filters={'name': ['in', names], 'docstatus': ['<', 2]}, fields=['name'], order_by='modified desc', limit_page_length=100)] if names else []
+    payment_rows = frappe.get_list('Payment Entry Reference', filters={'reference_doctype': source.doctype, 'reference_name': source.name, 'parenttype': 'Payment Entry'}, fields=['parent'], distinct=True, limit_page_length=100)
+    payment_names = sorted({row.parent for row in payment_rows if row.parent})
+    result['Payment Entry'] = [row.name for row in frappe.get_list('Payment Entry', filters={'name': ['in', payment_names], 'docstatus': ['<', 2]}, fields=['name'], order_by='modified desc', limit_page_length=100)] if payment_names else []
+    return result
